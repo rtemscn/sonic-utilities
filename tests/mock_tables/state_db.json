@@ -1156,6 +1156,12 @@
         "link.up": "true",
         "ifinfo.ifindex": "100"
     },
+    "LAG_MEMBER_TABLE|PortChannel0010|Ethernet56": {
+        "ifinfo.dev_addr": "52:54:00:f2:e1:34",
+        "ifinfo.ifindex": "91",
+        "link.up": "true",
+        "link_watches.list.link_watch_0.up": "true"
+    },
     "LAG_TABLE|PortChannel0001": {
         "runner.fallback": "false",
         "team_device.ifinfo.dev_addr": "52:54:00:f2:e1:23",
@@ -1195,6 +1201,14 @@
         "runner.fast_rate": "false",
         "setup.kernel_team_mode_name": "loadbalance",
         "runner.active": "true"
+    },
+    "LAG_TABLE|PortChannel0010": {
+        "team_device.ifinfo.dev_addr": "52:54:00:f2:e1:34",
+        "team_device.ifinfo.ifindex": "88",
+        "setup.pid": "99",
+        "state": "ok",
+        "setup.kernel_team_mode_name": "loadbalance",
+        "setup.runner_name": "loadbalance"
     },
     "FAN_INFO|fan1": {
         "drawer_name": "drawer1",

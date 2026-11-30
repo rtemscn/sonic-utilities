@@ -131,6 +131,7 @@ Flags: A - active, I - inactive, Up - up, Dw - Down, N/A - not available,
  0002  PortChannel0002  LACP(A)(Up)  Ethernet116(S)
  0003  PortChannel0003  LACP(A)(Up)  Ethernet120(S)
  0004  PortChannel0004  LACP(A)(Up)  N/A
+ 0010  PortChannel0010  NONE(A)(Up)  Ethernet56(S)
  1001  PortChannel1001  N/A
 """
 
@@ -143,6 +144,7 @@ Flags: A - active, I - inactive, Up - up, Dw - Down, N/A - not available,
  0002  PortChannel0002  LACP(A)(Up)  etp30(S)
  0003  PortChannel0003  LACP(A)(Up)  etp31(S)
  0004  PortChannel0004  LACP(A)(Up)  N/A
+ 0010  PortChannel0010  NONE(A)(Up)  etp15(S)
  1001  PortChannel1001  N/A
 """
 
@@ -162,7 +164,6 @@ Ethernet40       routed
 Ethernet44       routed
 Ethernet48       routed
 Ethernet52       routed
-Ethernet56       routed
 Ethernet60       routed
 Ethernet64       routed
 Ethernet68       routed
@@ -182,6 +183,7 @@ PortChannel0001  routed
 PortChannel0002  routed
 PortChannel0003  routed
 PortChannel0004  routed
+PortChannel0010  routed
 PortChannel1001  trunk
 """
 
@@ -201,7 +203,6 @@ Ethernet40       routed
 Ethernet44       routed
 Ethernet48       routed
 Ethernet52       routed
-Ethernet56       routed
 Ethernet60       routed
 Ethernet64       routed
 Ethernet68       routed
@@ -221,6 +222,7 @@ PortChannel0001  routed
 PortChannel0002  routed
 PortChannel0003  routed
 PortChannel0004  routed
+PortChannel0010  routed
 PortChannel1001  trunk               4000
 """
 
@@ -240,7 +242,6 @@ etp11            routed
 etp12            routed
 etp13            routed
 etp14            routed
-etp15            routed
 etp16            routed
 etp17            routed
 etp18            routed
@@ -260,6 +261,7 @@ PortChannel0001  routed
 PortChannel0002  routed
 PortChannel0003  routed
 PortChannel0004  routed
+PortChannel0010  routed
 PortChannel1001  trunk               4000
 """
 

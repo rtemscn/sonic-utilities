@@ -157,6 +157,157 @@ class TestPortChannel(object):
         assert result.exit_code != 0
         assert 'Invalid value for \'--fast-rate\'' in result.output
 
+    def test_add_portchannel_with_lacp_options(self):
+        config.ADHOC_VALIDATION = True
+        runner = CliRunner()
+        db = Db()
+        obj = {'db':db.cfgdb}
+
+        # lacp options are stored for a lacp portchannel
+        result = runner.invoke(config.config.commands["portchannel"].commands["add"],
+                               ["PortChannel0020", "--lacp-mode", "passive", "--system-priority", "100",
+                                "--max-members", "8"], obj=obj)
+        print(result.exit_code)
+        print(result.output)
+        assert result.exit_code == 0
+        entry = db.cfgdb.get_entry("PORTCHANNEL", "PortChannel0020")
+        assert entry.get("lacp_mode") == "passive"
+        assert entry.get("system_priority") == "100"
+        assert entry.get("max_members") == "8"
+        assert "lag_type" not in entry
+
+    def test_add_portchannel_static(self):
+        config.ADHOC_VALIDATION = True
+        runner = CliRunner()
+        db = Db()
+        obj = {'db':db.cfgdb}
+
+        # static portchannel carries only lag_type, no lacp-only fields
+        result = runner.invoke(config.config.commands["portchannel"].commands["add"],
+                               ["PortChannel0021", "--lag-type", "static", "--min-links", "2"], obj=obj)
+        print(result.exit_code)
+        print(result.output)
+        assert result.exit_code == 0
+        entry = db.cfgdb.get_entry("PORTCHANNEL", "PortChannel0021")
+        assert entry.get("lag_type") == "static"
+        assert "lacp_mode" not in entry
+        assert "system_priority" not in entry
+
+    @pytest.mark.parametrize("options,message", [
+        (["--fallback", "true"], "Error: --fallback cannot be used with --lag-type static"),
+        (["--fast-rate", "true"], "Error: --fast-rate cannot be used with --lag-type static"),
+        (["--lacp-mode", "passive"], "Error: --lacp-mode cannot be used with --lag-type static"),
+        (["--system-priority", "100"], "Error: --system-priority cannot be used with --lag-type static"),
+    ])
+    def test_add_portchannel_static_rejects_lacp_options(self, options, message):
+        config.ADHOC_VALIDATION = True
+        runner = CliRunner()
+        db = Db()
+        obj = {'db':db.cfgdb}
+
+        result = runner.invoke(config.config.commands["portchannel"].commands["add"],
+                               ["PortChannel0022", "--lag-type", "static"] + options, obj=obj)
+        print(result.exit_code)
+        print(result.output)
+        assert result.exit_code != 0
+        assert message in result.output
+
+    def test_add_portchannel_max_members_below_min_links(self):
+        config.ADHOC_VALIDATION = True
+        runner = CliRunner()
+        db = Db()
+        obj = {'db':db.cfgdb}
+
+        result = runner.invoke(config.config.commands["portchannel"].commands["add"],
+                               ["PortChannel0023", "--min-links", "4", "--max-members", "2"], obj=obj)
+        print(result.exit_code)
+        print(result.output)
+        assert result.exit_code != 0
+        assert "Error: --max-members must not be less than --min-links" in result.output
+
+    def test_add_portchannel_member_with_port_priority(self):
+        config.ADHOC_VALIDATION = True
+        runner = CliRunner()
+        db = Db()
+        obj = {'db':db.cfgdb, 'db_wrap':db, 'namespace':''}
+
+        # PortChannel0002 exists in the mock database as a lacp portchannel;
+        # Ethernet48 is a free 40G port with no IP/subinterface configuration
+        result = runner.invoke(config.config.commands["portchannel"].commands["member"].commands["add"],
+                               ["PortChannel0002", "Ethernet48", "--port-priority", "64"], obj=obj)
+        print(result.exit_code)
+        print(result.output)
+        assert result.exit_code == 0
+        entry = db.cfgdb.get_entry("PORTCHANNEL_MEMBER", ("PortChannel0002", "Ethernet48"))
+        assert entry.get("port_priority") == "64"
+
+    def test_add_portchannel_member_port_priority_rejected_for_static(self):
+        config.ADHOC_VALIDATION = True
+        runner = CliRunner()
+        db = Db()
+        obj = {'db':db.cfgdb, 'db_wrap':db, 'namespace':''}
+
+        # PortChannel0010 is a static portchannel in the mock database;
+        # Ethernet52 is a free 40G port with no IP/subinterface configuration
+        result = runner.invoke(config.config.commands["portchannel"].commands["member"].commands["add"],
+                               ["PortChannel0010", "Ethernet52", "--port-priority", "64"], obj=obj)
+        print(result.exit_code)
+        print(result.output)
+        assert result.exit_code != 0
+        assert "Error: --port-priority cannot be used with a static port channel" in result.output
+
+    def test_add_portchannel_member_exceeds_max_members(self):
+        config.ADHOC_VALIDATION = True
+        runner = CliRunner()
+        db = Db()
+        obj = {'db':db.cfgdb, 'db_wrap':db, 'namespace':''}
+
+        # PortChannel0010 already has one member in the mock database; set
+        # its max_members to 1 so the precheck stops the second member.
+        db.cfgdb.set_entry("PORTCHANNEL", "PortChannel0010",
+                           {"max_members": "1"})
+        # Ethernet48 is a free 40G port with no IP/subinterface configuration
+        result = runner.invoke(config.config.commands["portchannel"].commands["member"].commands["add"],
+                               ["PortChannel0010", "Ethernet48"], obj=obj)
+        print(result.exit_code)
+        print(result.output)
+        assert result.exit_code != 0
+        assert "PortChannel0010 has reached the maximum of 1 members" in result.output
+
+    def test_set_portchannel_member_port_priority(self):
+        config.ADHOC_VALIDATION = True
+        runner = CliRunner()
+        db = Db()
+        obj = {'db':db.cfgdb}
+
+        # PortChannel0002/Ethernet116 is an existing lacp member in the mock database
+        result = runner.invoke(config.config.commands["portchannel"].commands["member"].commands["port-priority"],
+                               ["PortChannel0002", "Ethernet116", "128"], obj=obj)
+        print(result.exit_code)
+        print(result.output)
+        assert result.exit_code == 0
+        entry = db.cfgdb.get_entry("PORTCHANNEL_MEMBER", ("PortChannel0002", "Ethernet116"))
+        assert entry.get("port_priority") == "128"
+
+    def test_set_portchannel_member_port_priority_rejected_for_static(self):
+        config.ADHOC_VALIDATION = True
+        runner = CliRunner()
+        db = Db()
+        obj = {'db':db.cfgdb}
+
+        # Create a static portchannel with an existing real member so the
+        # command reaches the static rejection (Ethernet52 is a free 40G port)
+        db.cfgdb.set_entry("PORTCHANNEL", "PortChannel0021",
+                           {"admin_status": "up", "lag_type": "static"})
+        db.cfgdb.set_entry("PORTCHANNEL_MEMBER", ("PortChannel0021", "Ethernet52"),
+                           {"NULL": "NULL"})
+        result = runner.invoke(config.config.commands["portchannel"].commands["member"].commands["port-priority"],
+                               ["PortChannel0021", "Ethernet52", "128"], obj=obj)
+        print(result.exit_code)
+        print(result.output)
+        assert result.exit_code != 0
+        assert "Error: port priority cannot be set on a static port channel" in result.output
+
     def test_add_portchannel_member_with_invalid_name(self):
         runner = CliRunner()
         db = Db()
