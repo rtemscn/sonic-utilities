@@ -269,7 +269,7 @@
     "LAG_MEMBER_TABLE:PortChannel0004:Ethernet124": {
         "status": "enabled"
     },
-    "LAG_MEMBER_TABLE:PortChannel0010:Ethernet128": {
+    "LAG_MEMBER_TABLE:PortChannel0010:Ethernet56": {
         "status": "enabled"
     },
     "LAG_TABLE:PortChannel0001": {

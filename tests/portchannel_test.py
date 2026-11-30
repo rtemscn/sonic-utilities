@@ -229,26 +229,28 @@ class TestPortChannel(object):
         config.ADHOC_VALIDATION = True
         runner = CliRunner()
         db = Db()
-        obj = {'db':db.cfgdb}
+        obj = {'db':db.cfgdb, 'db_wrap':db, 'namespace':''}
 
-        # PortChannel0002 exists in the mock database as a lacp portchannel
+        # PortChannel0002 exists in the mock database as a lacp portchannel;
+        # Ethernet48 is a free 40G port with no IP/subinterface configuration
         result = runner.invoke(config.config.commands["portchannel"].commands["member"].commands["add"],
-                               ["PortChannel0002", "Ethernet0", "--port-priority", "64"], obj=obj)
+                               ["PortChannel0002", "Ethernet48", "--port-priority", "64"], obj=obj)
         print(result.exit_code)
         print(result.output)
         assert result.exit_code == 0
-        entry = db.cfgdb.get_entry("PORTCHANNEL_MEMBER", ("PortChannel0002", "Ethernet0"))
+        entry = db.cfgdb.get_entry("PORTCHANNEL_MEMBER", ("PortChannel0002", "Ethernet48"))
         assert entry.get("port_priority") == "64"
 
     def test_add_portchannel_member_port_priority_rejected_for_static(self):
         config.ADHOC_VALIDATION = True
         runner = CliRunner()
         db = Db()
-        obj = {'db':db.cfgdb}
+        obj = {'db':db.cfgdb, 'db_wrap':db, 'namespace':''}
 
-        # PortChannel0010 is a static portchannel in the mock database
+        # PortChannel0010 is a static portchannel in the mock database;
+        # Ethernet52 is a free 40G port with no IP/subinterface configuration
         result = runner.invoke(config.config.commands["portchannel"].commands["member"].commands["add"],
-                               ["PortChannel0010", "Ethernet40", "--port-priority", "64"], obj=obj)
+                               ["PortChannel0010", "Ethernet52", "--port-priority", "64"], obj=obj)
         print(result.exit_code)
         print(result.output)
         assert result.exit_code != 0
@@ -258,19 +260,19 @@ class TestPortChannel(object):
         config.ADHOC_VALIDATION = True
         runner = CliRunner()
         db = Db()
-        obj = {'db':db.cfgdb}
+        obj = {'db':db.cfgdb, 'db_wrap':db, 'namespace':''}
 
-        # PortChannel0010 already has one member in the mock database; raise
-        # its member limit so only the precheck can stop the second member
-        # by configuring max_members to 1.
+        # PortChannel0010 already has one member in the mock database; set
+        # its max_members to 1 so the precheck stops the second member.
         db.cfgdb.set_entry("PORTCHANNEL", "PortChannel0010",
                            {"max_members": "1"})
+        # Ethernet48 is a free 40G port with no IP/subinterface configuration
         result = runner.invoke(config.config.commands["portchannel"].commands["member"].commands["add"],
-                               ["PortChannel0010", "Ethernet0"], obj=obj)
+                               ["PortChannel0010", "Ethernet48"], obj=obj)
         print(result.exit_code)
         print(result.output)
         assert result.exit_code != 0
-        assert "Error: PortChannel0010 has reached the maximum of 1 members" in result.output
+        assert "PortChannel0010 has reached the maximum of 1 members" in result.output
 
     def test_set_portchannel_member_port_priority(self):
         config.ADHOC_VALIDATION = True
@@ -293,9 +295,14 @@ class TestPortChannel(object):
         db = Db()
         obj = {'db':db.cfgdb}
 
-        # PortChannel0010/Ethernet128 is a member of a static portchannel
+        # Create a static portchannel with an existing real member so the
+        # command reaches the static rejection (Ethernet52 is a free 40G port)
+        db.cfgdb.set_entry("PORTCHANNEL", "PortChannel0021",
+                           {"admin_status": "up", "lag_type": "static"})
+        db.cfgdb.set_entry("PORTCHANNEL_MEMBER", ("PortChannel0021", "Ethernet52"),
+                           {"NULL": "NULL"})
         result = runner.invoke(config.config.commands["portchannel"].commands["member"].commands["port-priority"],
-                               ["PortChannel0010", "Ethernet128", "128"], obj=obj)
+                               ["PortChannel0021", "Ethernet52", "128"], obj=obj)
         print(result.exit_code)
         print(result.output)
         assert result.exit_code != 0

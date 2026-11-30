@@ -777,7 +777,7 @@
     },
     "PORTCHANNEL|PortChannel0010": {
         "admin_status": "up",
-        "members@": "Ethernet128",
+        "members@": "Ethernet56",
         "min_links": "1",
         "mtu": "9100",
         "lag_type": "static"
@@ -797,7 +797,7 @@
     "PORTCHANNEL_MEMBER|PortChannel0004|Ethernet124": {
         "NULL": "NULL"
     },
-    "PORTCHANNEL_MEMBER|PortChannel0010|Ethernet128": {
+    "PORTCHANNEL_MEMBER|PortChannel0010|Ethernet56": {
         "port_priority": "64"
     },
     "PORTCHANNEL_INTERFACE|PortChannel0001": {
