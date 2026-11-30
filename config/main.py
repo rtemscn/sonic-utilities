@@ -113,6 +113,10 @@ CFG_PORTCHANNEL_PREFIX = "PortChannel"
 CFG_PORTCHANNEL_PREFIX_LEN = 11
 CFG_PORTCHANNEL_MAX_VAL = 9999
 CFG_PORTCHANNEL_NO="<0-9999>"
+# Documented SKU capability constant (N4): maximum number of member ports a
+# PortChannel may hold when PORTCHANNEL.max_members is not configured. It must
+# stay in sync with TeamMgr::LAG_SKU_MAX_MEMBERS in sonic-swss.
+LAG_SKU_MAX_MEMBERS = 64
 
 PORT_MTU = "mtu"
 PORT_SPEED = "speed"
@@ -2905,9 +2909,28 @@ def portchannel(db, ctx, namespace):
 @click.option('--fast-rate', default='false',
               type=click.Choice(['true', 'false'],
                                 case_sensitive=False))
+@click.option('--lag-type', default='lacp',
+              type=click.Choice(['lacp', 'static'],
+                                case_sensitive=False),
+              help='LAG type: lacp (LACP negotiated, default) or '
+                   'static (manual bundling without LACP)')
+@click.option('--lacp-mode', default=None,
+              type=click.Choice(['active', 'passive'],
+                                case_sensitive=False),
+              help='LACP actor mode (default: active)')
+@click.option('--system-priority', default=None, type=click.IntRange(0, 65535),
+              help='LACP system priority (default: 65535)')
+@click.option('--max-members', default=None, type=click.IntRange(1, 64),
+              help='Maximum number of member ports allowed '
+                   '(default: SKU limit 64)')
 @click.pass_context
-def add_portchannel(ctx, portchannel_name, min_links, fallback, fast_rate):
+def add_portchannel(ctx, portchannel_name, min_links, fallback, fast_rate,
+                    lag_type, lacp_mode, system_priority, max_members):
     """Add port channel"""
+
+    lag_type = lag_type.lower()
+    if lacp_mode is not None:
+        lacp_mode = lacp_mode.lower()
 
     fvs = {
         'admin_status': 'up',
@@ -2920,6 +2943,29 @@ def add_portchannel(ctx, portchannel_name, min_links, fallback, fast_rate):
         fvs['min_links'] = str(min_links)
     if fallback != 'false':
         fvs['fallback'] = 'true'
+
+    # Static (manual) LAGs carry no LACP: reject the LACP-only options
+    # instead of silently ignoring them.
+    if lag_type == 'static':
+        if fallback != 'false':
+            ctx.fail("Error: --fallback cannot be used with --lag-type static")
+        if fast_rate != 'false':
+            ctx.fail("Error: --fast-rate cannot be used with --lag-type static")
+        if lacp_mode is not None:
+            ctx.fail("Error: --lacp-mode cannot be used with --lag-type static")
+        if system_priority is not None:
+            ctx.fail("Error: --system-priority cannot be used with --lag-type static")
+        fvs['lag_type'] = 'static'
+    else:
+        if lacp_mode is not None:
+            fvs['lacp_mode'] = lacp_mode
+        if system_priority is not None:
+            fvs['system_priority'] = str(system_priority)
+
+    if max_members is not None:
+        if min_links is not None and max_members < min_links:
+            ctx.fail("Error: --max-members must not be less than --min-links")
+        fvs['max_members'] = str(max_members)
 
     db = ValidatedConfigDBConnector(ctx.obj['db'])
     if ADHOC_VALIDATION:
@@ -2978,8 +3024,10 @@ def portchannel_member(ctx):
 @portchannel_member.command('add')
 @click.argument('portchannel_name', metavar='<portchannel_name>', required=True)
 @click.argument('port_name', metavar='<port_name>', required=True)
+@click.option('--port-priority', default=None, type=click.IntRange(1, 255),
+              help='Initial LACP port priority for this member (1-255, default: 255)')
 @click.pass_context
-def add_portchannel_member(ctx, portchannel_name, port_name):
+def add_portchannel_member(ctx, portchannel_name, port_name, port_priority):
     """Add member to port channel"""
     db = ValidatedConfigDBConnector(ctx.obj['db'])
 
@@ -3079,9 +3127,67 @@ def add_portchannel_member(ctx, portchannel_name, port_name):
         except Exception as e:
             ctx.fail(str(e))
 
+        portchannel_entry = db.get_entry('PORTCHANNEL', portchannel_name)
+
+        # LACP port priority is only meaningful for lacp port channels
+        if port_priority is not None and portchannel_entry.get('lag_type') == 'static':
+            ctx.fail("Error: --port-priority cannot be used with a static port channel")
+
+        # Enforce the member limit up front for a clear error; teammgr
+        # enforces it again when (re)adding the member.
+        max_members = portchannel_entry.get('max_members')
+        effective_max = int(max_members) if max_members is not None else LAG_SKU_MAX_MEMBERS
+        member_count = 0
+        for k in db.get_table('PORTCHANNEL_MEMBER'):
+            if isinstance(k, tuple) and k[0] == portchannel_name:
+                member_count += 1
+        if member_count >= effective_max:
+            ctx.fail("Error: Portchannel {} has reached the maximum of {} members"
+                     .format(portchannel_name, effective_max))
+
+    member_fvs = {'NULL': 'NULL'}
+    if port_priority is not None:
+        member_fvs = {'port_priority': str(port_priority)}
+
     try:
-        db.set_entry('PORTCHANNEL_MEMBER', (portchannel_name, port_name),
-                {'NULL': 'NULL'})
+        db.set_entry('PORTCHANNEL_MEMBER', (portchannel_name, port_name), member_fvs)
+    except ValueError:
+        ctx.fail("Portchannel or interface name is invalid or nonexistent")
+
+@portchannel_member.command('port-priority')
+@click.argument('portchannel_name', metavar='<portchannel_name>', required=True)
+@click.argument('port_name', metavar='<port_name>', required=True)
+@click.argument('priority', metavar='<priority>', required=True, type=click.IntRange(1, 255))
+@click.pass_context
+def set_portchannel_member_port_priority(ctx, portchannel_name, port_name, priority):
+    """Set LACP port priority for a port channel member"""
+    db = ValidatedConfigDBConnector(ctx.obj['db'])
+
+    if ADHOC_VALIDATION:
+        # Dont proceed if the port channel name is not valid
+        if is_portchannel_name_valid(portchannel_name) is False:
+            ctx.fail("{} is invalid!, name should have prefix '{}' and suffix '{}'"
+                     .format(portchannel_name, CFG_PORTCHANNEL_PREFIX, CFG_PORTCHANNEL_NO))
+
+        # Check if the member interface given by user is valid in the namespace.
+        if port_name.startswith("Ethernet") is False or interface_name_is_valid(db, port_name) is False:
+            ctx.fail("Interface name is invalid. Please enter a valid interface name!!")
+
+        # Dont proceed if the port channel does not exist
+        if is_portchannel_present_in_db(db, portchannel_name) is False:
+            ctx.fail("{} is not present.".format(portchannel_name))
+
+        # Dont proceed if the port is not an existing member of the port channel
+        if not is_port_member_of_this_portchannel(db, port_name, portchannel_name):
+            ctx.fail("{} is not a member of portchannel {}".format(port_name, portchannel_name))
+
+        portchannel_entry = db.get_entry('PORTCHANNEL', portchannel_name)
+        if portchannel_entry.get('lag_type') == 'static':
+            ctx.fail("Error: port priority cannot be set on a static port channel")
+
+    try:
+        db.mod_entry('PORTCHANNEL_MEMBER', (portchannel_name, port_name),
+                     {'port_priority': str(priority)})
     except ValueError:
         ctx.fail("Portchannel or interface name is invalid or nonexistent")
 

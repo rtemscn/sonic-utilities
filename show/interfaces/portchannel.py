@@ -22,6 +22,11 @@ from utilities_common.constants import PORT_CHANNEL_OBJ
        48  PortChannel48  LACP(A)(Up)     Ethernet52(S) Ethernet48(S)
        56  PortChannel56  LACP(A)(Dw)     Ethernet60(S) Ethernet56(S)
 
+    Protocol is LACP(A|I) for LACP port channels and NONE for static
+    (manual, non-LACP) port channels configured with lag_type=static.
+    For static port channels a member is shown as selected (S) when its
+    link watch reports link up.
+
 """
 
 PORT_CHANNEL_APPL_TABLE_PREFIX = "LAG_TABLE:"
@@ -107,8 +112,17 @@ class Teamshow(object):
                 self.summary[team_id]['ports'] = ''
                 continue
             state = self.teamsraw[team_id]
-            info['protocol'] = "LACP"
-            info['protocol'] += "(A)" if state['runner.active'] == "true" else '(I)'
+
+            # Static (manual) LAGs run a non-LACP libteam runner; the state
+            # dump carries no LACP runner fields, so the protocol column and
+            # the member selection flag come from other fields.
+            portchannel_cfg = self.db.get_all(self.db.CONFIG_DB, PORT_CHANNEL_CFG_TABLE_PREFIX+team) or {}
+            is_static = portchannel_cfg.get('lag_type') == 'static'
+            if is_static:
+                info['protocol'] = "NONE(A)"
+            else:
+                info['protocol'] = "LACP"
+                info['protocol'] += "(A)" if state['runner.active'] == "true" else '(I)'
 
             portchannel_status = self.get_portchannel_status(team)
             if portchannel_status is None:
@@ -128,8 +142,13 @@ class Teamshow(object):
                 ports = [key[len(PORT_CHANNEL_MEMBER_STATE_TABLE_PREFIX+team+'|'):] for key in member_keys]
                 for port in ports:
                     status = self.get_portchannel_member_status(team, port)
-                    pstate = self.db.get_all(self.db.STATE_DB, PORT_CHANNEL_MEMBER_STATE_TABLE_PREFIX+team+'|'+port)
-                    selected = True if pstate['runner.aggregator.selected'] == "true" else False
+                    pstate = self.db.get_all(self.db.STATE_DB, PORT_CHANNEL_MEMBER_STATE_TABLE_PREFIX+team+'|'+port) or {}
+                    if is_static:
+                        # No LACP aggregator for static LAGs; a port is
+                        # "selected" when its link watch reports link up.
+                        selected = True if pstate.get('link.up') == "true" else False
+                    else:
+                        selected = True if pstate.get('runner.aggregator.selected') == "true" else False
                     if clicommon.get_interface_naming_mode() == "alias":
                         alias = clicommon.InterfaceAliasConverter().name_to_alias(port)
                         info["ports"] += alias + "("
