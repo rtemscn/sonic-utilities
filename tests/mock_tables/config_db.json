@@ -775,6 +775,13 @@
         "tpid": "0x8100",
         "mtu": "9100"
     },
+    "PORTCHANNEL|PortChannel0010": {
+        "admin_status": "up",
+        "members@": "Ethernet128",
+        "min_links": "1",
+        "mtu": "9100",
+        "lag_type": "static"
+    },
     "PORTCHANNEL_MEMBER|PortChannel1001|Ethernet32": {
         "NULL": "NULL"
     },
@@ -789,6 +796,9 @@
     },
     "PORTCHANNEL_MEMBER|PortChannel0004|Ethernet124": {
         "NULL": "NULL"
+    },
+    "PORTCHANNEL_MEMBER|PortChannel0010|Ethernet128": {
+        "port_priority": "64"
     },
     "PORTCHANNEL_INTERFACE|PortChannel0001": {
         "ipv6_use_link_local_only": "disable",

@@ -131,6 +131,7 @@ Flags: A - active, I - inactive, Up - up, Dw - Down, N/A - not available,
  0002  PortChannel0002  LACP(A)(Up)  Ethernet116(S)
  0003  PortChannel0003  LACP(A)(Up)  Ethernet120(S)
  0004  PortChannel0004  LACP(A)(Up)  N/A
+ 0010  PortChannel0010  NONE(A)(Up)  Ethernet128(S)
  1001  PortChannel1001  N/A
 """
 
@@ -138,11 +139,12 @@ show_interfaces_portchannel_in_alias_mode_output = """\
 Flags: A - active, I - inactive, Up - up, Dw - Down, N/A - not available,
        S - selected, D - deselected, * - not synced
   No.  Team Dev         Protocol     Ports
------  ---------------  -----------  --------
+-----  ---------------  -----------  --------------
  0001  PortChannel0001  LACP(A)(Dw)  etp29(D)
  0002  PortChannel0002  LACP(A)(Up)  etp30(S)
  0003  PortChannel0003  LACP(A)(Up)  etp31(S)
  0004  PortChannel0004  LACP(A)(Up)  N/A
+ 0010  PortChannel0010  NONE(A)(Up)  Ethernet128(S)
  1001  PortChannel1001  N/A
 """
 
