@@ -95,6 +95,7 @@ class TestInbandDhcp(object):
         assert "Interface Ethernet99 does not exist" in result.output
 
     def test_disable_ok(self, get_cmd_module):
+        self.db.cfgdb.set_entry('INBAND_DHCP', 'Ethernet4', {'enabled': 'true'})
         result, mock_run_command = self._invoke(get_cmd_module, "inband-dhcp", "disable", ["Ethernet4"])
         print(result.exit_code, result.output)
         assert result.exit_code == 0
@@ -105,6 +106,7 @@ class TestInbandDhcp(object):
         assert ['ip', 'link', 'set', 'dev', 'Ethernet4', 'up'] in calls
 
     def test_ip_add_on_enabled_port_fails(self, get_cmd_module):
+        self.db.cfgdb.set_entry('INBAND_DHCP', 'Ethernet4', {'enabled': 'true'})
         (config, show) = get_cmd_module
         runner = CliRunner()
         with mock.patch('utilities_common.cli.run_command'):
