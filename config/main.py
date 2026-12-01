@@ -6041,6 +6041,11 @@ def validate_inband_dhcp_port(ctx, config_db, interface_name, enabling):
     if not clicommon.is_valid_port(config_db, interface_name):
         ctx.fail("Interface {} does not exist".format(interface_name))
 
+    # The flag must always be clearable, even if the port later joined a
+    # portchannel or vlan, so the membership checks apply on enable only.
+    if not enabling:
+        return interface_name
+
     portchannel_member_table = config_db.get_table('PORTCHANNEL_MEMBER')
     if interface_is_in_portchannel(portchannel_member_table, interface_name):
         ctx.fail("{} is a member of a portchannel and cannot be an in-band DHCP client".format(interface_name))
@@ -6048,9 +6053,6 @@ def validate_inband_dhcp_port(ctx, config_db, interface_name, enabling):
     vlan_member_table = config_db.get_table('VLAN_MEMBER')
     if interface_is_in_vlan(vlan_member_table, interface_name):
         ctx.fail("{} is a member of a vlan and cannot be an in-band DHCP client".format(interface_name))
-
-    if not enabling:
-        return interface_name
 
     other = next((port for port in get_inband_dhcp_enabled_ports(config_db)
                   if port != interface_name), None)

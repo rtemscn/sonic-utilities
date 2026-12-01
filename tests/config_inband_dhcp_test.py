@@ -115,6 +115,18 @@ class TestInbandDhcp(object):
         assert result.exit_code != 0
         assert "In-band DHCP client is enabled on Ethernet4" in result.output
 
+    def test_disable_pc_member_port_ok(self, get_cmd_module):
+        # Ethernet3 is a portchannel member in the fixture; a legacy flag on
+        # it must still be clearable (membership blocks enable, not disable).
+        self.db.cfgdb.set_entry('INBAND_DHCP', 'Ethernet3', {'enabled': 'true'})
+        result, mock_run_command = self._invoke(get_cmd_module, "inband-dhcp", "disable", ["Ethernet3"])
+        print(result.exit_code, result.output)
+        assert result.exit_code == 0
+        assert "In-band DHCP client disabled on Ethernet3" in result.output
+        calls = [c.args[0] for c in mock_run_command.call_args_list]
+        assert ['ifdown', 'Ethernet3'] in calls
+        assert ['interfaces-render.sh'] in calls
+
 
 class TestShowInbandDhcp(object):
     @pytest.fixture(scope="class", autouse=True)
