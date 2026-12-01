@@ -5845,6 +5845,15 @@ def add_interface_ip(ctx, interface_name, ip_addr, gw, secondary):
         ctx.fail("Interface {} is a member of vlan\nAborting!".format(base_interface_name))
         return
 
+    # A port with the in-band DHCP client enabled must not take a static IP.
+    # The dhclient hook (inband-dhcp-ip) writes the lease through this command
+    # with the INBAND_DHCP_HOOK marker and is therefore allowed.
+    if base_table_name == "INTERFACE" and os.environ.get('INBAND_DHCP_HOOK') != '1':
+        inband_dhcp_entry = config_db.get_entry(INBAND_DHCP_TABLE, base_interface_name)
+        if inband_dhcp_entry.get("enabled") == "true":
+            ctx.fail("In-band DHCP client is enabled on {}; its address is managed by DHCP".format(base_interface_name))
+            return
+
     if base_table_name == "INTERFACE" or base_table_name == "PORTCHANNEL_INTERFACE":
         if clicommon.is_valid_port(config_db, base_interface_name):
             is_port = True
@@ -5991,6 +6000,130 @@ def loopback_action(ctx, interface_name, action):
 
     table_name = get_interface_table_name(interface_name)
     config_db.mod_entry(table_name, interface_name, {"loopback_action": action})
+
+#
+# 'inband-dhcp' subgroup ('config interface inband-dhcp ...')
+#
+# Day-2 in-band management DHCP client on a single data port. The port obtains
+# an IPv4 address from a DHCP server; the lease is mirrored into the INTERFACE
+# table by the dhclient hook (inband-dhcp-ip) so the router interface is
+# programmed and the leased address is reachable, e.g. for SSH.
+#
+
+INBAND_DHCP_TABLE = 'INBAND_DHCP'
+
+
+def get_inband_dhcp_enabled_ports(config_db):
+    """Return the list of ports with the in-band DHCP client enabled."""
+    return [port for port, data in config_db.get_table(INBAND_DHCP_TABLE).items()
+            if data.get('enabled') == 'true']
+
+
+def get_interface_configured_prefixes(config_db, interface_name):
+    """Return the list of IP prefixes configured on the given interface."""
+    return [key[1] for key in config_db.get_table('INTERFACE')
+            if isinstance(key, tuple) and len(key) == 2 and key[0] == interface_name]
+
+
+def validate_inband_dhcp_port(ctx, config_db, interface_name, enabling):
+    """Validate the interface for in-band DHCP client enable/disable.
+
+    Returns the interface name (translated from alias mode when needed).
+    """
+    if clicommon.get_interface_naming_mode() == "alias":
+        interface_name = interface_alias_to_name(config_db, interface_name)
+        if interface_name is None:
+            ctx.fail("'interface_name' is None!")
+
+    if not interface_name.startswith("Ethernet"):
+        ctx.fail("In-band DHCP client is only supported on physical Ethernet ports (got {})".format(interface_name))
+
+    if not clicommon.is_valid_port(config_db, interface_name):
+        ctx.fail("Interface {} does not exist".format(interface_name))
+
+    portchannel_member_table = config_db.get_table('PORTCHANNEL_MEMBER')
+    if interface_is_in_portchannel(portchannel_member_table, interface_name):
+        ctx.fail("{} is a member of a portchannel and cannot be an in-band DHCP client".format(interface_name))
+
+    vlan_member_table = config_db.get_table('VLAN_MEMBER')
+    if interface_is_in_vlan(vlan_member_table, interface_name):
+        ctx.fail("{} is a member of a vlan and cannot be an in-band DHCP client".format(interface_name))
+
+    if not enabling:
+        return interface_name
+
+    other = next((port for port in get_inband_dhcp_enabled_ports(config_db)
+                  if port != interface_name), None)
+    if other is not None:
+        ctx.fail("In-band DHCP client is already enabled on {}; only one data port is supported".format(other))
+
+    prefixes = get_interface_configured_prefixes(config_db, interface_name)
+    if prefixes:
+        ctx.fail("Static IP {} is configured on {}; remove it before enabling the in-band DHCP client".format(
+            ", ".join(prefixes), interface_name))
+
+    for _, data in config_db.get_table('DHCPV4_RELAY').items():
+        if data.get('source_interface') == interface_name:
+            ctx.fail("DHCP relay is configured on {}; it cannot also be an in-band DHCP client".format(interface_name))
+
+    return interface_name
+
+
+def render_inband_dhcp_interfaces():
+    """Re-render /etc/network/interfaces and /etc/dhcp/dhclient.conf from CONFIG_DB."""
+    clicommon.run_command(['interfaces-render.sh'])
+
+
+@interface.group(cls=clicommon.AbbreviationGroup, name='inband-dhcp')
+@click.pass_context
+def inband_dhcp(ctx):
+    """Manage the in-band management DHCP client on a data port"""
+    pass
+
+
+@inband_dhcp.command('enable')
+@click.argument('interface_name', metavar='<interface_name>', required=True)
+@click.option('-v', '--verbose', is_flag=True, help="Enable verbose output")
+@click.pass_context
+def inband_dhcp_enable(ctx, interface_name, verbose):
+    """Enable the in-band management DHCP client on a data port"""
+    config_db = ctx.obj['config_db']
+    interface_name = validate_inband_dhcp_port(ctx, config_db, interface_name, enabling=True)
+
+    config_db.mod_entry(INBAND_DHCP_TABLE, interface_name, {"enabled": "true"})
+
+    render_inband_dhcp_interfaces()
+    clicommon.run_command(['ifup', interface_name], display_cmd=verbose)
+    click.echo("In-band DHCP client enabled on {}".format(interface_name))
+
+
+@inband_dhcp.command('disable')
+@click.argument('interface_name', metavar='<interface_name>', required=True)
+@click.option('-v', '--verbose', is_flag=True, help="Enable verbose output")
+@click.pass_context
+def inband_dhcp_disable(ctx, interface_name, verbose):
+    """Disable the in-band management DHCP client on a data port"""
+    config_db = ctx.obj['config_db']
+    interface_name = validate_inband_dhcp_port(ctx, config_db, interface_name, enabling=False)
+
+    # Drop any lease prefixes written into the INTERFACE table by the dhclient hook
+    for prefix in get_interface_configured_prefixes(config_db, interface_name):
+        config_db.set_entry('INTERFACE', (interface_name, prefix), None)
+
+    # Stop dhclient and remove the interface configuration
+    clicommon.run_command(['ifdown', interface_name], display_cmd=verbose, ignore_error=True)
+
+    config_db.set_entry(INBAND_DHCP_TABLE, interface_name, None)
+
+    render_inband_dhcp_interfaces()
+
+    # Restore the kernel link state to match the port admin status
+    port_entry = config_db.get_entry('PORT', interface_name)
+    if port_entry.get('admin_status', 'up') == 'up':
+        clicommon.run_command(['ip', 'link', 'set', 'dev', interface_name, 'up'],
+                              display_cmd=verbose, ignore_error=True)
+
+    click.echo("In-band DHCP client disabled on {}".format(interface_name))
 
 #
 # 'dhcp-mitigation-rate' subgroup ('config interface dhcp-mitigation-rate ...')
